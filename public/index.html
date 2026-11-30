@@ -163,6 +163,40 @@
       flex-shrink: 0;
     }
 
+    .caption-group {
+      margin-top: 14px;
+    }
+
+    .caption-label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      font-weight: 500;
+    }
+
+    .caption-input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+      resize: none;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .caption-input::placeholder {
+      color: rgba(139, 147, 167, 0.65);
+    }
+
+    .caption-input:focus {
+      border-color: var(--cyan);
+      background: rgba(56, 189, 248, 0.05);
+    }
+
     .btn {
       width: 100%;
       margin-top: 16px;
@@ -325,6 +359,11 @@
       <span class="file-size" id="fileSize">0 MB</span>
     </div>
 
+    <div class="caption-group">
+      <label class="caption-label" for="captionInput">Caption Video (Opsional)</label>
+      <textarea class="caption-input" id="captionInput" rows="2" placeholder="Tulis caption kustom di sini atau kosongkan..."></textarea>
+    </div>
+
     <button class="btn btn-primary" id="uploadBtn" disabled>Upload & Buat Token</button>
 
     <div class="progress-wrap" id="progressWrap">
@@ -360,6 +399,7 @@
     const fileInfo = document.getElementById('fileInfo');
     const fileNameEl = document.getElementById('fileName');
     const fileSizeEl = document.getElementById('fileSize');
+    const captionInput = document.getElementById('captionInput');
     const uploadBtn = document.getElementById('uploadBtn');
     const progressWrap = document.getElementById('progressWrap');
     const progressStatus = document.getElementById('progressStatus');
@@ -430,6 +470,7 @@
 
       const formData = new FormData();
       formData.append('video', selectedFile);
+      formData.append('caption', captionInput.value.trim());
 
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/upload', true);
