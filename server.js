@@ -2,169 +2,229 @@ const express = require('express');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const crypto = require('crypto');
 const pino = require('pino');
 const {
-    default: makeWASocket,
-    useMultiFileAuthState,
-    DisconnectReason,
-    fetchLatestBaileysVersion,
-    Browsers
+  default: makeWASocket,
+  useMultiFileAuthState,
+  DisconnectReason,
+  Browsers,
+  fetchLatestBaileysVersion
 } = require('@whiskeysockets/baileys');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const BOT_NUMBER = '62895638691054';
+const BOT_PHONE_NUMBER = '62895638691054';
+const MAX_FILE_SIZE = 80 * 1024 * 1024; // 80 MB
+const TOKEN_TTL_MS = 15 * 60 * 1000; // Kedaluwarsa otomatis 15 menit
 
-const tempDir = path.join(__dirname, 'temp');
-if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir);
+const TEMP_DIR = path.join(__dirname, 'temp');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const AUTH_DIR = path.join(__dirname, 'auth_session');
 
-const tokenStore = new Map();
+if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
+if (!fs.existsSync(PUBLIC_DIR)) fs.mkdirSync(PUBLIC_DIR, { recursive: true });
 
-// Batasi ukuran upload maksimal 80 MB agar lolos kompresi server WA
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+app.use(express.static(PUBLIC_DIR));
+
+// Konfigurasi penyimpanan sementara Multer
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, TEMP_DIR),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname) || '.mp4';
+    cb(null, `unrl_${Date.now()}_${Math.floor(Math.random() * 1000)}${ext}`);
+  }
+});
+
 const upload = multer({
-    dest: tempDir,
-    limits: { fileSize: 80 * 1024 * 1024 }
+  storage,
+  limits: { fileSize: MAX_FILE_SIZE }
 });
 
-app.use(express.static(path.join(__dirname, 'public')));
+// Penyimpanan token aktif di memori: token -> { filePath, originalName, mimetype, caption, createdAt }
+const pendingVideos = new Map();
 
-app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
+function generateToken() {
+  let token;
+  do {
+    token = 'UNRL-' + Math.floor(1000 + Math.random() * 9000);
+  } while (pendingVideos.has(token));
+  return token;
+}
 
-function cleanupToken(token) {
-    const data = tokenStore.get(token);
-    if (!data) return;
-    clearTimeout(data.timer);
-    if (fs.existsSync(data.filePath)) {
-        fs.unlink(data.filePath, () => {});
+function cleanupFile(filePath) {
+  try {
+    if (filePath && fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
     }
-    tokenStore.delete(token);
+  } catch (err) {
+    console.error('Gagal menghapus file sementara:', err.message);
+  }
 }
 
-// Endpoint Upload Tanpa Re-encode (100% Pertahankan 1080p 60fps Asli)
+// Pembersih otomatis setiap 5 menit untuk token/file yang tidak diklaim > 15 menit
+setInterval(() => {
+  const now = Date.now();
+  for (const [token, data] of pendingVideos.entries()) {
+    if (now - data.createdAt > TOKEN_TTL_MS) {
+      cleanupFile(data.filePath);
+      pendingVideos.delete(token);
+      console.log(`[CLEANUP] Token kedaluwarsa dihapus: ${token}`);
+    }
+  }
+}, 5 * 60 * 1000);
+
+// Endpoint Upload Video + Caption Kustom
 app.post('/upload', (req, res) => {
-    upload.single('video')(req, res, (err) => {
-        if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-            return res.status(400).json({ error: 'Ukuran video maksimal 80 MB agar tidak dikompres WA.' });
-        }
-        if (err || !req.file) {
-            return res.status(400).json({ error: 'Gagal mengunggah video.' });
-        }
+  upload.single('video')(req, res, (err) => {
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({ error: 'Ukuran video melebihi batas 80 MB.' });
+      }
+      return res.status(400).json({ error: err.message });
+    }
+    if (err) {
+      return res.status(500).json({ error: 'Gagal memproses unggahan: ' + err.message });
+    }
+    if (!req.file) {
+      return res.status(400).json({ error: 'File video tidak ditemukan.' });
+    }
 
-        const token = 'UNRL-' + crypto.randomInt(1000, 9999);
-        const ext = path.extname(req.file.originalname) || '.mp4';
-        const finalPath = path.join(tempDir, `${token}${ext}`);
+    const customCaption = (req.body.caption || '').trim();
+    const token = generateToken();
 
-        fs.renameSync(req.file.path, finalPath);
-
-        // Auto-delete 15 menit jika kode tidak pernah diklaim
-        const timer = setTimeout(() => cleanupToken(token), 15 * 60 * 1000);
-        tokenStore.set(token, { filePath: finalPath, timer });
-
-        res.json({
-            token,
-            waLink: `https://wa.me/${BOT_NUMBER}?text=${encodeURIComponent(token)}`
-        });
+    pendingVideos.set(token, {
+      filePath: req.file.path,
+      originalName: req.file.originalname || `UNRL_${token}.mp4`,
+      mimetype: req.file.mimetype || 'video/mp4',
+      caption: customCaption,
+      createdAt: Date.now()
     });
+
+    console.log(`[UPLOAD] Token ${token} dibuat | File: ${req.file.originalname} | Caption: "${customCaption}"`);
+    return res.json({ token });
+  });
 });
 
-// Inisialisasi Bot WhatsApp (Baileys v7 + Pairing Code)
+let sock = null;
+let isPairingRequested = false;
+
 async function startBot() {
-    const authFolder = path.join(__dirname, 'auth_session');
-    const { state, saveCreds } = await useMultiFileAuthState(authFolder);
-    const { version } = await fetchLatestBaileysVersion();
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  const { version } = await fetchLatestBaileysVersion();
 
-    const sock = makeWASocket({
-        version,
-        logger: pino({ level: 'silent' }),
-        auth: state,
-        browser: Browsers.macOS('Chrome'),
-        syncFullHistory: false
-    });
+  sock = makeWASocket({
+    version,
+    logger: pino({ level: 'silent' }),
+    auth: state,
+    browser: Browsers.macOS('Chrome'),
+    printQRInTerminal: false,
+    syncFullHistory: false,
+    markOnlineOnConnect: false
+  });
 
-    let pairingRequested = false;
+  sock.ev.on('creds.update', saveCreds);
 
-    sock.ev.on('creds.update', saveCreds);
+  // Minta Pairing Code jika sesi belum terdaftar
+  if (!sock.authState.creds.registered && !isPairingRequested) {
+    isPairingRequested = true;
+    setTimeout(async () => {
+      try {
+        const code = await sock.requestPairingCode(BOT_PHONE_NUMBER);
+        const formatted = code?.match(/.{1,4}/g)?.join('-') || code;
+        console.log(`\n========================================`);
+        console.log(`=== KODE PAIRING WA BOT: ${formatted} ===`);
+        console.log(`========================================\n`);
+      } catch (err) {
+        isPairingRequested = false;
+        console.error('Gagal meminta Pairing Code:', err.message);
+      }
+    }, 3000);
+  }
 
-    sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
-        if (connection === 'connecting' && !sock.authState.creds.registered && !pairingRequested) {
-            pairingRequested = true;
-            setTimeout(async () => {
-                try {
-                    const code = await sock.requestPairingCode(BOT_NUMBER);
-                    console.log(`\n=== KODE PAIRING WA BOT: ${code} ===\n`);
-                } catch (err) {
-                    console.error('Gagal meminta pairing code:', err.message);
-                    pairingRequested = false;
-                }
-            }, 2000);
-        }
+  sock.ev.on('connection.update', (update) => {
+    const { connection, lastDisconnect } = update;
 
-        if (connection === 'close') {
-            const statusCode = lastDisconnect?.error?.output?.statusCode;
-            console.log(`Koneksi terputus (kode: ${statusCode}).`);
+    if (connection === 'open') {
+      isPairingRequested = false;
+      console.log('Bot WhatsApp aktif! Siap kirim 1080p 60fps tanpa kompresi.');
+    }
 
-            if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
-                console.log('Sesi 401 terdeteksi. Membersihkan auth_session & membuat kode baru...');
-                fs.rmSync(authFolder, { recursive: true, force: true });
-                pairingRequested = false;
-                setTimeout(() => startBot(), 2000);
-            } else {
-                pairingRequested = false;
-                startBot();
-            }
-        } else if (connection === 'open') {
-            console.log('Bot WhatsApp aktif! Siap kirim 1080p 60fps tanpa kompresi.');
-        }
-    });
+    if (connection === 'close') {
+      const statusCode = lastDisconnect?.error?.output?.statusCode;
+      console.log(`Koneksi terputus kode ${statusCode || 'unknown'}`);
 
-    sock.ev.on('messages.upsert', async ({ messages }) => {
-        const msg = messages[0];
-        if (!msg.message) return;
+      if (statusCode === DisconnectReason.loggedOut) {
+        console.log('Sesi WhatsApp logout. Hapus folder auth_session lalu jalankan ulang.');
+      } else if (statusCode === 440) {
+        console.log('Terdeteksi konflik sesi ganda (440). Hentikan proses node lain sebelum restart.');
+      } else {
+        setTimeout(() => startBot(), 3000);
+      }
+    }
+  });
 
-        const sender = msg.key.remoteJid;
-        const text = (
-            msg.message.conversation ||
-            msg.message.extendedTextMessage?.text ||
-            ''
-        ).trim().toUpperCase();
+  // Tangani pesan masuk (termasuk pesan yang dikirim ke diri sendiri / fromMe)
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') return;
 
-        if (text) console.log(`[PESAN MASUK] Dari: ${sender} | Isi: ${text}`);
+    for (const msg of messages) {
+      if (!msg.message) continue;
 
-        // Izinkan chat dari nomor sendiri khusus untuk token UNRL-
-        if (msg.key.fromMe && !text.startsWith('UNRL-')) return;
+      const senderJid = msg.key.remoteJid;
+      if (!senderJid || senderJid === 'status@broadcast') continue;
 
-        if (tokenStore.has(text)) {
-            const { filePath } = tokenStore.get(text);
-            console.log(`Token ${text} valid! Mengirim video ke ${sender}...`);
+      const text = (
+        msg.message.conversation ||
+        msg.message.extendedTextMessage?.text ||
+        ''
+      ).trim();
 
-            // Balasan konfirmasi instan sebelum upload video selesai
-            await sock.sendMessage(sender, {
-                text: '⏳ Token valid! Sedang mengirim video 1080p 60fps, mohon tunggu sebentar...'
-            }, { quoted: msg });
+      // Cocokkan token format UNRL-XXXX
+      const match = text.toUpperCase().match(/\bUNRL-\d{4}\b/);
+      if (!match) continue;
 
-            try {
-                await sock.sendMessage(sender, {
-                    video: { url: filePath },
-                    mimetype: 'video/mp4',
-                    caption: '1080p 60fps Original — Tinggal Forward ke Story WA.'
-                }, { quoted: msg });
+      const token = match[0];
+      const videoData = pendingVideos.get(token);
 
-                cleanupToken(text);
-                console.log(`Token ${text} terkirim utuh & file dihapus.`);
-            } catch (sendErr) {
-                console.error('Gagal mengirim video:', sendErr);
-                await sock.sendMessage(sender, {
-                    text: '❌ Gagal mengirim video. Silakan unggah ulang di web.'
-                }, { quoted: msg });
-            }
-        }
-    });
+      if (!videoData) {
+        await sock.sendMessage(senderJid, {
+          text: `❌ Token *${token}* tidak ditemukan atau sudah kedaluwarsa (batas 15 menit). Silakan unggah ulang video di web.`
+        });
+        continue;
+      }
+
+      // Kunci & hapus dari map lebih dulu agar tidak terproses dua kali
+      pendingVideos.delete(token);
+
+      try {
+        await sock.sendMessage(senderJid, {
+          text: '⏳ Token valid! Mengirim video 1080p 60fps tanpa kompresi...'
+        });
+
+        // Kirim sebagai dokumen agar WhatsApp tidak mengompresi bitrate/resolusi/FPS
+        await sock.sendMessage(senderJid, {
+          document: fs.readFileSync(videoData.filePath),
+          mimetype: videoData.mimetype || 'video/mp4',
+          fileName: videoData.originalName,
+          caption: videoData.caption || ''
+        });
+
+        console.log(`[SENT] Token ${token} terkirim ke ${senderJid} | Caption: "${videoData.caption}"`);
+      } catch (err) {
+        console.error(`[ERROR] Gagal mengirim video ${token}:`, err.message);
+        await sock.sendMessage(senderJid, {
+          text: '⚠️ Terjadi gangguan saat mengirim video. Silakan unggah ulang dan coba kembali.'
+        });
+      } finally {
+        cleanupFile(videoData.filePath);
+      }
+    }
+  });
 }
 
-app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Web server aktif di http://localhost:${PORT}`);
-    startBot();
+app.listen(PORT, () => {
+  console.log(`Server UNRL STORY berjalan di http://localhost:${PORT}`);
+  startBot();
 });
