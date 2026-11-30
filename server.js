@@ -14,7 +14,7 @@ const {
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const BOT_NUMBER = '6281364498845';
+const BOT_NUMBER = '62895638691054';
 
 const tempDir = path.join(__dirname, 'temp');
 if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir);
