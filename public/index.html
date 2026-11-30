@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>UNRL STORY — 1080p 60fps Pass-Through</title>
+  <title>UNRL STORY — HD Photo & Video Pass-Through</title>
   <style>
     :root {
       --bg: #07080c;
@@ -11,7 +11,6 @@
       --card-border: rgba(255, 255, 255, 0.12);
       --text: #f3f5f9;
       --muted: #8b93a7;
-      --accent: #ffffff;
       --cyan: #38bdf8;
       --success: #22c55e;
       --danger: #ef4444;
@@ -44,7 +43,7 @@
       background: var(--card);
       border: 1px solid var(--card-border);
       border-radius: 24px;
-      padding: 28px 24px;
+      padding: 26px 24px;
       backdrop-filter: blur(22px);
       -webkit-backdrop-filter: blur(22px);
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
@@ -54,7 +53,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 22px;
+      margin-bottom: 18px;
     }
 
     .brand-left {
@@ -86,20 +85,60 @@
       letter-spacing: 0.04em;
     }
 
-    .badge {
-      font-size: 11px;
+    /* Status Pill Bot Aktif / Mati */
+    .status-wrap {
+      display: flex;
+      justify-content: center;
+      margin-bottom: 16px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
       font-weight: 600;
-      padding: 5px 10px;
+      padding: 5px 13px;
       border-radius: 999px;
-      background: rgba(56, 189, 248, 0.12);
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      color: var(--cyan);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--muted);
+      transition: all 0.25s ease;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .status-pill.online {
+      background: rgba(34, 197, 94, 0.14);
+      border-color: rgba(34, 197, 94, 0.35);
+      color: #4ade80;
+    }
+
+    .status-pill.online .status-dot {
+      background: #22c55e;
+      box-shadow: 0 0 8px #22c55e;
+    }
+
+    .status-pill.offline {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.35);
+      color: #f87171;
+    }
+
+    .status-pill.offline .status-dot {
+      background: #ef4444;
+      box-shadow: 0 0 8px #ef4444;
     }
 
     .dropzone {
       border: 1.5px dashed rgba(255, 255, 255, 0.22);
       border-radius: 18px;
-      padding: 32px 18px;
+      padding: 30px 18px;
       text-align: center;
       background: rgba(255, 255, 255, 0.02);
       cursor: pointer;
@@ -156,7 +195,7 @@
       font-weight: 500;
     }
 
-    .file-size {
+    .file-badge {
       color: var(--cyan);
       font-size: 12px;
       font-weight: 600;
@@ -313,11 +352,21 @@
       text-align: center;
     }
 
-    .footer {
-      margin-top: 20px;
-      text-align: center;
+    .chips-row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 18px;
+    }
+
+    .chip {
       font-size: 11px;
       color: var(--muted);
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
     }
   </style>
 </head>
@@ -326,7 +375,6 @@
     <div class="brand">
       <div class="brand-left">
         <div class="logo-box">
-          <!-- Monokrom Geometris UNRL Logomark -->
           <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
             <path d="M6 6V18C6 22.4183 9.58172 26 14 26H18C22.4183 26 26 22.4183 26 18V6" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="square"/>
             <path d="M12 6V17C12 19.2091 13.7909 21 16 21C18.2091 21 20 19.2091 20 17V6" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="square"/>
@@ -334,13 +382,19 @@
         </div>
         <div class="brand-title">
           <h1>UNRL STORY</h1>
-          <span>RAW VIDEO PASS-THROUGH</span>
+          <span>HD PHOTO & VIDEO PASS-THROUGH</span>
         </div>
       </div>
-      <div class="badge">1080p 60fps</div>
     </div>
 
-    <input type="file" id="videoInput" accept="video/mp4,video/quicktime,video/*" hidden />
+    <div class="status-wrap">
+      <div class="status-pill" id="statusPill">
+        <span class="status-dot"></span>
+        <span id="statusText">Mengecek bot...</span>
+      </div>
+    </div>
+
+    <input type="file" id="mediaInput" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,image/*,video/*" hidden />
 
     <div class="dropzone" id="dropzone">
       <div class="drop-icon">
@@ -350,21 +404,21 @@
           <line x1="12" y1="3" x2="12" y2="15"/>
         </svg>
       </div>
-      <h2>Pilih atau Tarik Video</h2>
-      <p>Format MP4 / MOV • Maksimal 80 MB<br/>Dikirim utuh tanpa kompresi ulang</p>
+      <h2>Ketuk untuk Memilih File</h2>
+      <p>Foto JPG/PNG/WebP atau Video MP4/MOV<br/>Maksimal 80 MB • Tanpa kompresi ulang</p>
     </div>
 
     <div class="file-info" id="fileInfo">
-      <span class="file-name" id="fileName">video.mp4</span>
-      <span class="file-size" id="fileSize">0 MB</span>
+      <span class="file-name" id="fileName">media.mp4</span>
+      <span class="file-badge" id="fileBadge">VIDEO • 0 MB</span>
     </div>
 
     <div class="caption-group">
-      <label class="caption-label" for="captionInput">Caption Video (Opsional)</label>
+      <label class="caption-label" for="captionInput">Caption (Opsional)</label>
       <textarea class="caption-input" id="captionInput" rows="2" placeholder="Tulis caption kustom di sini atau kosongkan..."></textarea>
     </div>
 
-    <button class="btn btn-primary" id="uploadBtn" disabled>Upload & Buat Token</button>
+    <button class="btn btn-primary" id="uploadBtn" disabled>Lanjutkan →</button>
 
     <div class="progress-wrap" id="progressWrap">
       <div class="progress-top">
@@ -387,18 +441,24 @@
       </div>
     </div>
 
-    <div class="footer">UNRL MEDIA ENGINE • ZERO RE-ENCODING</div>
+    <div class="chips-row">
+      <span class="chip">Berlaku 15 menit</span>
+      <span class="chip">Sekali pakai</span>
+      <span class="chip">Foto & Video HD</span>
+    </div>
   </div>
 
   <script>
     const BOT_WA_NUMBER = '62895638691054';
-    const MAX_BYTES = 80 * 1024 * 1024; // 80 MB
+    const MAX_BYTES = 80 * 1024 * 1024;
 
+    const statusPill = document.getElementById('statusPill');
+    const statusText = document.getElementById('statusText');
     const dropzone = document.getElementById('dropzone');
-    const videoInput = document.getElementById('videoInput');
+    const mediaInput = document.getElementById('mediaInput');
     const fileInfo = document.getElementById('fileInfo');
     const fileNameEl = document.getElementById('fileName');
-    const fileSizeEl = document.getElementById('fileSize');
+    const fileBadgeEl = document.getElementById('fileBadge');
     const captionInput = document.getElementById('captionInput');
     const uploadBtn = document.getElementById('uploadBtn');
     const progressWrap = document.getElementById('progressWrap');
@@ -412,6 +472,30 @@
     const waBtn = document.getElementById('waBtn');
 
     let selectedFile = null;
+    let isBotOnline = false;
+
+    async function checkBotStatus() {
+      try {
+        const res = await fetch('/status', { cache: 'no-store' });
+        const data = await res.json();
+        isBotOnline = Boolean(data.online);
+        if (isBotOnline) {
+          statusPill.className = 'status-pill online';
+          statusText.textContent = 'Bot aktif';
+        } else {
+          statusPill.className = 'status-pill offline';
+          statusText.textContent = 'Bot offline';
+        }
+      } catch {
+        isBotOnline = false;
+        statusPill.className = 'status-pill offline';
+        statusText.textContent = 'Server mati';
+      }
+      uploadBtn.disabled = !selectedFile || !isBotOnline;
+    }
+
+    checkBotStatus();
+    setInterval(checkBotStatus, 5000);
 
     function showError(msg) {
       errorMsg.textContent = msg;
@@ -427,23 +511,32 @@
       resultBox.style.display = 'none';
       if (!file) return;
 
+      if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+        selectedFile = null;
+        fileInfo.style.display = 'none';
+        uploadBtn.disabled = true;
+        showError('Hanya mendukung file foto (JPG/PNG/WebP) atau video (MP4/MOV).');
+        return;
+      }
+
       if (file.size > MAX_BYTES) {
         selectedFile = null;
         fileInfo.style.display = 'none';
         uploadBtn.disabled = true;
-        showError('Ukuran video melebihi batas maksimal 80 MB.');
+        showError('Ukuran file melebihi batas maksimal 80 MB.');
         return;
       }
 
       selectedFile = file;
+      const jenis = file.type.startsWith('image/') ? 'FOTO' : 'VIDEO';
       fileNameEl.textContent = file.name;
-      fileSizeEl.textContent = (file.size / (1024 * 1024)).toFixed(2) + ' MB';
+      fileBadgeEl.textContent = `${jenis} • ${(file.size / (1024 * 1024)).toFixed(2)} MB`;
       fileInfo.style.display = 'flex';
-      uploadBtn.disabled = false;
+      uploadBtn.disabled = !isBotOnline;
     }
 
-    dropzone.addEventListener('click', () => videoInput.click());
-    videoInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+    dropzone.addEventListener('click', () => mediaInput.click());
+    mediaInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
 
     dropzone.addEventListener('dragover', (e) => {
       e.preventDefault();
@@ -459,7 +552,7 @@
     });
 
     uploadBtn.addEventListener('click', () => {
-      if (!selectedFile) return;
+      if (!selectedFile || !isBotOnline) return;
       clearError();
       resultBox.style.display = 'none';
       uploadBtn.disabled = true;
@@ -469,7 +562,7 @@
       progressStatus.textContent = 'Mengunggah ke server...';
 
       const formData = new FormData();
-      formData.append('video', selectedFile);
+      formData.append('media', selectedFile);
       formData.append('caption', captionInput.value.trim());
 
       const xhr = new XMLHttpRequest();
@@ -487,12 +580,12 @@
       };
 
       xhr.onload = () => {
-        uploadBtn.disabled = false;
+        uploadBtn.disabled = !isBotOnline;
         progressWrap.style.display = 'none';
         if (xhr.status >= 200 && xhr.status < 300) {
           try {
             const res = JSON.parse(xhr.responseText);
-            const token = res.token || res.code;
+            const token = res.token;
             if (!token) throw new Error('Token tidak ditemukan dari server');
             tokenCodeEl.textContent = token;
             waBtn.href = `https://wa.me/${BOT_WA_NUMBER}?text=${encodeURIComponent(token)}`;
@@ -501,14 +594,19 @@
             showError('Gagal membaca respon server: ' + err.message);
           }
         } else {
-          showError('Upload gagal (' + xhr.status + '): ' + xhr.responseText);
+          try {
+            const errJson = JSON.parse(xhr.responseText);
+            showError(errJson.error || 'Upload gagal (' + xhr.status + ')');
+          } catch {
+            showError('Upload gagal (' + xhr.status + '): ' + xhr.responseText);
+          }
         }
       };
 
       xhr.onerror = () => {
-        uploadBtn.disabled = false;
+        uploadBtn.disabled = !isBotOnline;
         progressWrap.style.display = 'none';
-        showError('Koneksi terputus saat mengunggah video.');
+        showError('Koneksi terputus saat mengunggah file.');
       };
 
       xhr.send(formData);
