@@ -203,11 +203,10 @@ async function startBot() {
           text: '⏳ Token valid! Mengirim video 1080p 60fps tanpa kompresi...'
         });
 
-        // Stream langsung dari disk (tidak memuat seluruh file ke RAM)
+        // Kirim sebagai video pass-through agar bisa langsung diputar & di-forward ke Story WA
         await sock.sendMessage(senderJid, {
-          document: { url: videoData.filePath },
-          mimetype: videoData.mimetype || 'video/mp4',
-          fileName: videoData.originalName,
+          video: { url: videoData.filePath },
+          mimetype: 'video/mp4',
           caption: videoData.caption || ''
         });
 
