@@ -28,28 +28,38 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(PUBLIC_DIR));
 
-// Konfigurasi penyimpanan sementara Multer
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, TEMP_DIR),
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname) || '.mp4';
+    const ext = path.extname(file.originalname) || '.bin';
     cb(null, `unrl_${Date.now()}_${Math.floor(Math.random() * 1000)}${ext}`);
   }
 });
 
 const upload = multer({
   storage,
-  limits: { fileSize: MAX_FILE_SIZE }
+  limits: { fileSize: MAX_FILE_SIZE },
+  fileFilter: (_req, file, cb) => {
+    if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Format tidak didukung. Gunakan foto (JPG/PNG/WebP) atau video (MP4/MOV).'));
+    }
+  }
 });
 
-// Penyimpanan token aktif di memori: token -> { filePath, originalName, mimetype, caption, createdAt }
-const pendingVideos = new Map();
+// Penyimpanan token aktif: token -> { filePath, originalName, mimetype, isImage, caption, createdAt }
+const pendingMedia = new Map();
+
+let sock = null;
+let isBotConnected = false;
+let isPairingRequested = false;
 
 function generateToken() {
   let token;
   do {
     token = 'UNRL-' + Math.floor(1000 + Math.random() * 9000);
-  } while (pendingVideos.has(token));
+  } while (pendingMedia.has(token));
   return token;
 }
 
@@ -63,52 +73,58 @@ function cleanupFile(filePath) {
   }
 }
 
-// Pembersih otomatis setiap 5 menit untuk token/file yang tidak diklaim > 15 menit
 setInterval(() => {
   const now = Date.now();
-  for (const [token, data] of pendingVideos.entries()) {
+  for (const [token, data] of pendingMedia.entries()) {
     if (now - data.createdAt > TOKEN_TTL_MS) {
       cleanupFile(data.filePath);
-      pendingVideos.delete(token);
+      pendingMedia.delete(token);
       console.log(`[CLEANUP] Token kedaluwarsa dihapus: ${token}`);
     }
   }
 }, 5 * 60 * 1000);
 
-// Endpoint Upload Video + Caption Kustom
+// Endpoint Status Bot Real-Time untuk Web
+app.get('/status', (_req, res) => {
+  res.json({
+    online: isBotConnected,
+    botNumber: BOT_PHONE_NUMBER
+  });
+});
+
+// Endpoint Upload Foto atau Video + Caption Kustom
 app.post('/upload', (req, res) => {
-  upload.single('video')(req, res, (err) => {
+  upload.single('media')(req, res, (err) => {
     if (err instanceof multer.MulterError) {
       if (err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(400).json({ error: 'Ukuran video melebihi batas 80 MB.' });
+        return res.status(400).json({ error: 'Ukuran file melebihi batas 80 MB.' });
       }
       return res.status(400).json({ error: err.message });
     }
     if (err) {
-      return res.status(500).json({ error: 'Gagal memproses unggahan: ' + err.message });
+      return res.status(400).json({ error: err.message });
     }
     if (!req.file) {
-      return res.status(400).json({ error: 'File video tidak ditemukan.' });
+      return res.status(400).json({ error: 'File foto atau video tidak ditemukan.' });
     }
 
     const customCaption = (req.body.caption || '').trim();
+    const isImage = req.file.mimetype.startsWith('image/');
     const token = generateToken();
 
-    pendingVideos.set(token, {
+    pendingMedia.set(token, {
       filePath: req.file.path,
-      originalName: req.file.originalname || `UNRL_${token}.mp4`,
-      mimetype: req.file.mimetype || 'video/mp4',
+      originalName: req.file.originalname || `UNRL_${token}`,
+      mimetype: req.file.mimetype,
+      isImage,
       caption: customCaption,
       createdAt: Date.now()
     });
 
-    console.log(`[UPLOAD] Token ${token} dibuat | File: ${req.file.originalname} | Caption: "${customCaption}"`);
-    return res.json({ token });
+    console.log(`[UPLOAD] Token ${token} (${isImage ? 'FOTO' : 'VIDEO'}) | File: ${req.file.originalname} | Caption: "${customCaption}"`);
+    return res.json({ token, type: isImage ? 'image' : 'video' });
   });
 });
-
-let sock = null;
-let isPairingRequested = false;
 
 async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
@@ -126,7 +142,6 @@ async function startBot() {
 
   sock.ev.on('creds.update', saveCreds);
 
-  // Minta Pairing Code jika sesi belum terdaftar
   if (!sock.authState.creds.registered && !isPairingRequested) {
     isPairingRequested = true;
     setTimeout(async () => {
@@ -147,11 +162,13 @@ async function startBot() {
     const { connection, lastDisconnect } = update;
 
     if (connection === 'open') {
+      isBotConnected = true;
       isPairingRequested = false;
-      console.log('Bot WhatsApp aktif! Siap kirim 1080p 60fps tanpa kompresi.');
+      console.log('Bot WhatsApp aktif! Siap kirim Foto & Video HD tanpa kompresi.');
     }
 
     if (connection === 'close') {
+      isBotConnected = false;
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       console.log(`Koneksi terputus kode ${statusCode || 'unknown'}`);
 
@@ -165,7 +182,6 @@ async function startBot() {
     }
   });
 
-  // Tangani pesan masuk (termasuk pesan yang dikirim ke diri sendiri / fromMe)
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return;
 
@@ -181,43 +197,49 @@ async function startBot() {
         ''
       ).trim();
 
-      // Cocokkan token format UNRL-XXXX
       const match = text.toUpperCase().match(/\bUNRL-\d{4}\b/);
       if (!match) continue;
 
       const token = match[0];
-      const videoData = pendingVideos.get(token);
+      const mediaData = pendingMedia.get(token);
 
-      if (!videoData) {
+      if (!mediaData) {
         await sock.sendMessage(senderJid, {
-          text: `❌ Token *${token}* tidak ditemukan atau sudah kedaluwarsa (batas 15 menit). Silakan unggah ulang video di web.`
+          text: `❌ Token *${token}* tidak ditemukan atau sudah kedaluwarsa (batas 15 menit). Silakan unggah ulang di web.`
         });
         continue;
       }
 
-      // Kunci & hapus dari map lebih dulu agar tidak terproses dua kali
-      pendingVideos.delete(token);
+      pendingMedia.delete(token);
 
       try {
+        const label = mediaData.isImage ? 'foto HD' : 'video 1080p 60fps';
         await sock.sendMessage(senderJid, {
-          text: '⏳ Token valid! Mengirim video 1080p 60fps tanpa kompresi...'
+          text: `⏳ Token valid! Mengirim ${label} tanpa kompresi...`
         });
 
-        // Kirim sebagai video pass-through agar bisa langsung diputar & di-forward ke Story WA
-        await sock.sendMessage(senderJid, {
-          video: { url: videoData.filePath },
-          mimetype: 'video/mp4',
-          caption: videoData.caption || ''
-        });
+        if (mediaData.isImage) {
+          await sock.sendMessage(senderJid, {
+            image: { url: mediaData.filePath },
+            mimetype: mediaData.mimetype || 'image/jpeg',
+            caption: mediaData.caption || ''
+          });
+        } else {
+          await sock.sendMessage(senderJid, {
+            video: { url: mediaData.filePath },
+            mimetype: 'video/mp4',
+            caption: mediaData.caption || ''
+          });
+        }
 
-        console.log(`[SENT] Token ${token} terkirim ke ${senderJid} | Caption: "${videoData.caption}"`);
+        console.log(`[SENT] Token ${token} (${mediaData.isImage ? 'FOTO' : 'VIDEO'}) terkirim ke ${senderJid}`);
       } catch (err) {
-        console.error(`[ERROR] Gagal mengirim video ${token}:`, err.message);
+        console.error(`[ERROR] Gagal mengirim media ${token}:`, err.message);
         await sock.sendMessage(senderJid, {
-          text: '⚠️ Terjadi gangguan saat mengirim video. Silakan unggah ulang dan coba kembali.'
+          text: '⚠️ Terjadi gangguan saat mengirim media. Silakan unggah ulang dan coba kembali.'
         });
       } finally {
-        cleanupFile(videoData.filePath);
+        cleanupFile(mediaData.filePath);
       }
     }
   });
