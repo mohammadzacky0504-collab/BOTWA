@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>UNRL STORY — 1080p 60fps Pass-Through</title>
+  <style>
+    :root {
+      --bg: #07080c;
+      --card: rgba(18, 21, 30, 0.72);
+      --card-border: rgba(255, 255, 255, 0.12);
+      --text: #f3f5f9;
+      --muted: #8b93a7;
+      --accent: #ffffff;
+      --cyan: #38bdf8;
+      --success: #22c55e;
+      --danger: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      min-height: 100dvh;
+      background:
+        radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.12), transparent 40%),
+        radial-gradient(circle at 85% 85%, rgba(255, 255, 255, 0.06), transparent 45%),
+        var(--bg);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 440px;
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 24px;
+      padding: 28px 24px;
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 22px;
+    }
+
+    .brand-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo-box {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .brand-title h1 {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+
+    .brand-title span {
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: var(--cyan);
+    }
+
+    .dropzone {
+      border: 1.5px dashed rgba(255, 255, 255, 0.22);
+      border-radius: 18px;
+      padding: 32px 18px;
+      text-align: center;
+      background: rgba(255, 255, 255, 0.02);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      border-color: var(--cyan);
+      background: rgba(56, 189, 248, 0.06);
+    }
+
+    .drop-icon {
+      width: 46px;
+      height: 46px;
+      margin: 0 auto 12px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.06);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text);
+    }
+
+    .dropzone h2 {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .dropzone p {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .file-info {
+      display: none;
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 13px;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .file-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+    }
+
+    .file-size {
+      color: var(--cyan);
+      font-size: 12px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      width: 100%;
+      margin-top: 16px;
+      padding: 14px;
+      border: none;
+      border-radius: 14px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.15s ease, opacity 0.2s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn-primary {
+      background: #ffffff;
+      color: #07080c;
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .progress-wrap {
+      display: none;
+      margin-top: 18px;
+    }
+
+    .progress-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #38bdf8, #ffffff);
+      transition: width 0.15s ease;
+    }
+
+    .result-box {
+      display: none;
+      margin-top: 20px;
+      padding: 18px;
+      border-radius: 16px;
+      background: rgba(34, 197, 94, 0.08);
+      border: 1px solid rgba(34, 197, 94, 0.28);
+      text-align: center;
+    }
+
+    .result-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #86efac;
+      margin-bottom: 6px;
+    }
+
+    .token-code {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      color: #ffffff;
+      margin-bottom: 14px;
+      user-select: all;
+    }
+
+    .action-row {
+      display: grid;
+      grid-template-columns: 1fr 1.4fr;
+      gap: 10px;
+    }
+
+    .btn-copy {
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      margin-top: 0;
+    }
+
+    .btn-wa {
+      background: var(--success);
+      color: #041309;
+      margin-top: 0;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .error-msg {
+      display: none;
+      margin-top: 14px;
+      padding: 11px 14px;
+      border-radius: 12px;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #fca5a5;
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .footer {
+      margin-top: 20px;
+      text-align: center;
+      font-size: 11px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="brand">
+      <div class="brand-left">
+        <div class="logo-box">
+          <!-- Monokrom Geometris UNRL Logomark -->
+          <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+            <path d="M6 6V18C6 22.4183 9.58172 26 14 26H18C22.4183 26 26 22.4183 26 18V6" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="square"/>
+            <path d="M12 6V17C12 19.2091 13.7909 21 16 21C18.2091 21 20 19.2091 20 17V6" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="square"/>
+          </svg>
+        </div>
+        <div class="brand-title">
+          <h1>UNRL STORY</h1>
+          <span>RAW VIDEO PASS-THROUGH</span>
+        </div>
+      </div>
+      <div class="badge">1080p 60fps</div>
+    </div>
+
+    <input type="file" id="videoInput" accept="video/mp4,video/quicktime,video/*" hidden />
+
+    <div class="dropzone" id="dropzone">
+      <div class="drop-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+      </div>
+      <h2>Pilih atau Tarik Video</h2>
+      <p>Format MP4 / MOV • Maksimal 80 MB<br/>Dikirim utuh tanpa kompresi ulang</p>
+    </div>
+
+    <div class="file-info" id="fileInfo">
+      <span class="file-name" id="fileName">video.mp4</span>
+      <span class="file-size" id="fileSize">0 MB</span>
+    </div>
+
+    <button class="btn btn-primary" id="uploadBtn" disabled>Upload & Buat Token</button>
+
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-top">
+        <span id="progressStatus">Mengunggah ke server...</span>
+        <span id="progressPercent">0%</span>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+    </div>
+
+    <div class="error-msg" id="errorMsg"></div>
+
+    <div class="result-box" id="resultBox">
+      <div class="result-label">Token Siap Diklaim</div>
+      <div class="token-code" id="tokenCode">UNRL-0000</div>
+      <div class="action-row">
+        <button class="btn btn-copy" id="copyBtn">Salin Kode</button>
+        <a class="btn btn-wa" id="waBtn" href="#" target="_blank" rel="noopener">Kirim ke WA Bot</a>
+      </div>
+    </div>
+
+    <div class="footer">UNRL MEDIA ENGINE • ZERO RE-ENCODING</div>
+  </div>
+
+  <script>
+    const BOT_WA_NUMBER = '6281364498845';
+    const MAX_BYTES = 80 * 1024 * 1024; // 80 MB
+
+    const dropzone = document.getElementById('dropzone');
+    const videoInput = document.getElementById('videoInput');
+    const fileInfo = document.getElementById('fileInfo');
+    const fileNameEl = document.getElementById('fileName');
+    const fileSizeEl = document.getElementById('fileSize');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressStatus = document.getElementById('progressStatus');
+    const progressPercent = document.getElementById('progressPercent');
+    const progressFill = document.getElementById('progressFill');
+    const errorMsg = document.getElementById('errorMsg');
+    const resultBox = document.getElementById('resultBox');
+    const tokenCodeEl = document.getElementById('tokenCode');
+    const copyBtn = document.getElementById('copyBtn');
+    const waBtn = document.getElementById('waBtn');
+
+    let selectedFile = null;
+
+    function showError(msg) {
+      errorMsg.textContent = msg;
+      errorMsg.style.display = 'block';
+    }
+
+    function clearError() {
+      errorMsg.style.display = 'none';
+    }
+
+    function handleFile(file) {
+      clearError();
+      resultBox.style.display = 'none';
+      if (!file) return;
+
+      if (file.size > MAX_BYTES) {
+        selectedFile = null;
+        fileInfo.style.display = 'none';
+        uploadBtn.disabled = true;
+        showError('Ukuran video melebihi batas maksimal 80 MB.');
+        return;
+      }
+
+      selectedFile = file;
+      fileNameEl.textContent = file.name;
+      fileSizeEl.textContent = (file.size / (1024 * 1024)).toFixed(2) + ' MB';
+      fileInfo.style.display = 'flex';
+      uploadBtn.disabled = false;
+    }
+
+    dropzone.addEventListener('click', () => videoInput.click());
+    videoInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+
+    dropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('dragover');
+    });
+
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      handleFile(e.dataTransfer.files[0]);
+    });
+
+    uploadBtn.addEventListener('click', () => {
+      if (!selectedFile) return;
+      clearError();
+      resultBox.style.display = 'none';
+      uploadBtn.disabled = true;
+      progressWrap.style.display = 'block';
+      progressFill.style.width = '0%';
+      progressPercent.textContent = '0%';
+      progressStatus.textContent = 'Mengunggah ke server...';
+
+      const formData = new FormData();
+      formData.append('video', selectedFile);
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/upload', true);
+
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) {
+          const pct = Math.round((e.loaded / e.total) * 100);
+          progressFill.style.width = pct + '%';
+          progressPercent.textContent = pct + '%';
+          if (pct === 100) {
+            progressStatus.textContent = 'Membuat token...';
+          }
+        }
+      };
+
+      xhr.onload = () => {
+        uploadBtn.disabled = false;
+        progressWrap.style.display = 'none';
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const res = JSON.parse(xhr.responseText);
+            const token = res.token || res.code;
+            if (!token) throw new Error('Token tidak ditemukan dari server');
+            tokenCodeEl.textContent = token;
+            waBtn.href = `https://wa.me/${BOT_WA_NUMBER}?text=${encodeURIComponent(token)}`;
+            resultBox.style.display = 'block';
+          } catch (err) {
+            showError('Gagal membaca respon server: ' + err.message);
+          }
+        } else {
+          showError('Upload gagal (' + xhr.status + '): ' + xhr.responseText);
+        }
+      };
+
+      xhr.onerror = () => {
+        uploadBtn.disabled = false;
+        progressWrap.style.display = 'none';
+        showError('Koneksi terputus saat mengunggah video.');
+      };
+
+      xhr.send(formData);
+    });
+
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(tokenCodeEl.textContent);
+        copyBtn.textContent = 'Tersalin!';
+        setTimeout(() => (copyBtn.textContent = 'Salin Kode'), 1800);
+      } catch {
+        showError('Gagal menyalin kode otomatis, silakan salin manual.');
+      }
+    });
+  </script>
+</body>
+</html>
