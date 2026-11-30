@@ -203,9 +203,9 @@ async function startBot() {
           text: '⏳ Token valid! Mengirim video 1080p 60fps tanpa kompresi...'
         });
 
-        // Kirim sebagai dokumen agar WhatsApp tidak mengompresi bitrate/resolusi/FPS
+        // Stream langsung dari disk (tidak memuat seluruh file ke RAM)
         await sock.sendMessage(senderJid, {
-          document: fs.readFileSync(videoData.filePath),
+          document: { url: videoData.filePath },
           mimetype: videoData.mimetype || 'video/mp4',
           fileName: videoData.originalName,
           caption: videoData.caption || ''
