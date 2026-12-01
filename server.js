@@ -8,14 +8,14 @@ const {
   default: makeWASocket,
   useMultiFileAuthState,
   fetchLatestBaileysVersion,
-  DisconnectReason
+  DisconnectReason,
+  Browsers
 } = require('@whiskeysockets/baileys');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const BOT_NUMBER = '62895638691054';
 
-// Folder penyimpanan sementara & sesi login WA
 const uploadDir = path.join(__dirname, 'uploads');
 const authDir = path.join(__dirname, 'auth_info');
 if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
@@ -24,14 +24,12 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Fallback jika index.html sejajar dengan server.js di folder root
 app.get('/', (req, res) => {
   const rootIndex = path.join(__dirname, 'index.html');
   if (fs.existsSync(rootIndex)) return res.sendFile(rootIndex);
   res.send('UNRLWEB Server Aktif');
 });
 
-// Konfigurasi upload file (maksimal 80 MB)
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, uploadDir),
   filename: (req, file, cb) => {
@@ -45,7 +43,6 @@ const upload = multer({
   limits: { fileSize: 80 * 1024 * 1024 }
 });
 
-// Antrean media sementara (token sekali pakai + non-retention 24 jam)
 const pendingMedia = new Map();
 let sock;
 let isBotConnected = false;
@@ -59,34 +56,17 @@ async function startBot() {
     version,
     auth: state,
     logger: pino({ level: 'silent' }),
-    browser: ['Ubuntu', 'Chrome', '20.0.04'],
-    printQRInTerminal: false,
-    connectTimeoutMs: 60000,
-    keepAliveIntervalMs: 30000
+    browser: Browsers.macOS('Desktop'),
+    printQRInTerminal: true // Pakai QR langsung biar anti-405
   });
-
-  let pairingRequested = false;
 
   sock.ev.on('creds.update', saveCreds);
 
-  sock.ev.on('connection.update', async (update) => {
+  sock.ev.on('connection.update', (update) => {
     const { connection, lastDisconnect, qr } = update;
 
-    // Minta pairing code setelah socket siap agar tidak kena error 428
-    if ((connection === 'connecting' || qr) && !sock.authState.creds.registered && !pairingRequested) {
-      pairingRequested = true;
-      console.log('[BOT] Menyiapkan pairing code, tunggu 5 detik...');
-      setTimeout(async () => {
-        try {
-          const code = await sock.requestPairingCode(BOT_NUMBER);
-          console.log(`\n========================================`);
-          console.log(`KODE PAIRING WA LU: ${code}`);
-          console.log(`========================================\n`);
-        } catch (err) {
-          pairingRequested = false;
-          console.error('[BOT] Gagal minta pairing code:', err.message);
-        }
-      }, 5000);
+    if (qr) {
+      console.log('\n[BOT] SCAN QR CODE DI ATAS PAKAI WHATSAPP LU SEKARANG!\n');
     }
 
     if (connection === 'open') {
@@ -106,7 +86,6 @@ async function startBot() {
     }
   });
 
-  // Terima pesan token dari user dan kirim media tanpa kompresi
   sock.ev.on('messages.upsert', async ({ messages }) => {
     const msg = messages[0];
     if (!msg.message || msg.key.fromMe) return;
@@ -120,7 +99,7 @@ async function startBot() {
 
     if (pendingMedia.has(text)) {
       const videoData = pendingMedia.get(text);
-      pendingMedia.delete(text); // Token sekali pakai langsung hangus
+      pendingMedia.delete(text);
 
       try {
         await sock.sendMessage(sender, { text: '⏳ Lagi ngirim file HD lu tanpa kompresi...' });
@@ -137,7 +116,6 @@ async function startBot() {
           });
         }
 
-        // Hapus file fisik setelah terkirim
         setTimeout(() => {
           if (fs.existsSync(videoData.filePath)) fs.unlinkSync(videoData.filePath);
         }, 10000);
@@ -149,12 +127,10 @@ async function startBot() {
   });
 }
 
-// Endpoint status bot (online/offline)
 app.get('/api/status', (req, res) => {
   res.json({ connected: isBotConnected, botNumber: BOT_NUMBER });
 });
 
-// Endpoint upload media dari UNRL STORY
 app.post('/upload', upload.single('media'), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ success: false, message: 'File tidak ditemukan!' });
@@ -178,7 +154,6 @@ app.post('/upload', upload.single('media'), (req, res) => {
   });
 });
 
-// Pembersih otomatis file & token kadaluarsa (24 jam)
 setInterval(() => {
   const now = Date.now();
   const maxAge = 24 * 60 * 60 * 1000;
