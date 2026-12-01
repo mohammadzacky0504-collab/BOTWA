@@ -17,8 +17,8 @@ const PORT = process.env.PORT || 3000;
 const BOT_NUMBER = '62895638691054';
 
 // === KONFIGURASI CLOUDFLARE WORKER (JEKUNRL-STORE-WORKER) ===
-const WORKER_VERIFY_URL = 'https://force-subscribe-zip-bot.mohammadzacky0504.workers.dev/';
-const UNRL_SECRET_KEY = 'Misaini2502!';
+const WORKER_VERIFY_URL = 'https://force-subscribe-zip-bot.mohammadzacky0504.workers.dev/api/verify-fsub';
+const UNRL_SECRET_KEY = 'Misaini2502';
 
 // Pastikan folder uploads ada
 const uploadDir = path.join(__dirname, 'uploads');
