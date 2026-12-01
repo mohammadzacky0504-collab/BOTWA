@@ -16,6 +16,10 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const BOT_NUMBER = '62895638691054';
 
+// === KONFIGURASI CLOUDFLARE WORKER (JEKUNRL-STORE-WORKER) ===
+const WORKER_VERIFY_URL = 'https://force-subscribe-zip-bot.mohammadzacky0504.workers.dev/';
+const UNRL_SECRET_KEY = 'Misaini2502!';
+
 // Pastikan folder uploads ada
 const uploadDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadDir)) {
@@ -24,7 +28,6 @@ if (!fs.existsSync(uploadDir)) {
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-// Melayani file statis dari folder public maupun root folder proyek
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.static(__dirname));
 
@@ -45,6 +48,27 @@ const upload = multer({
 const tokenStore = new Map();
 let sock;
 let isConnected = false;
+
+// Statistik Server & Bot UNRL STORY
+const botStats = {
+  startedAt: Date.now(),
+  totalUploaded: 0,
+  totalSent: 0,
+  totalBytesSent: 0
+};
+
+function formatUptime(ms) {
+  const sec = Math.floor((ms / 1000) % 60);
+  const min = Math.floor((ms / (1000 * 60)) % 60);
+  const hr = Math.floor((ms / (1000 * 60 * 60)) % 24);
+  const days = Math.floor(ms / (1000 * 60 * 60 * 24));
+  return `${days > 0 ? days + 'h ' : ''}${hr}j ${min}m ${sec}d`;
+}
+
+function formatBytes(bytes) {
+  if (bytes === 0) return '0 MB';
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 // Koneksi WhatsApp Baileys
 async function connectToWhatsApp() {
@@ -83,19 +107,19 @@ async function connectToWhatsApp() {
     if (connection === 'close') {
       isConnected = false;
       const statusCode = lastDisconnect?.error?.output?.statusCode;
-      console.log('Koneksi terputus, kode:', statusCode);
+      console.log('Koneksi WA terputus, kode:', statusCode);
       if (statusCode !== DisconnectReason.loggedOut) {
         setTimeout(connectToWhatsApp, 3000);
       } else {
-        console.log('Sesi logout. Hapus folder auth_info lalu jalankan ulang.');
+        console.log('Sesi WA logout. Hapus folder auth_info lalu jalankan ulang.');
       }
     } else if (connection === 'open') {
       isConnected = true;
-      console.log('Bot UNRLWEB berhasil terhubung ke WhatsApp!');
+      console.log('Bot UNRL STORY berhasil terhubung ke WhatsApp!');
     }
   });
 
-  // Listener pesan masuk (deteksi one-time token)
+  // Listener pesan masuk WA (Khusus proses One-Time Token)
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return;
     const msg = messages[0];
@@ -127,6 +151,9 @@ async function connectToWhatsApp() {
             mimetype: 'video/mp4'
           });
         }
+
+        botStats.totalSent += 1;
+        botStats.totalBytesSent += videoData.size || 0;
       } catch (err) {
         console.error('Gagal mengirim media:', err);
         await sock.sendMessage(sender, { text: 'Gagal mengirim media. Coba upload ulang.' });
@@ -139,29 +166,70 @@ async function connectToWhatsApp() {
   });
 }
 
-// Endpoint status bot (mendukung semua variasi route & properti JSON)
-app.get(['/api/status', '/status', '/bot-status'], (req, res) => {
+// Endpoint status & statistik (dipanggil oleh frontend web maupun command /unrlstats Telegram)
+app.get(['/api/status', '/status', '/bot-status', '/api/stats'], (req, res) => {
   res.json({
     connected: isConnected,
     online: isConnected,
     ready: isConnected,
     status: isConnected ? 'online' : 'offline',
-    botNumber: BOT_NUMBER
+    botNumber: BOT_NUMBER,
+    stats: {
+      uptime: formatUptime(Date.now() - botStats.startedAt),
+      activeTokens: tokenStore.size,
+      totalUploaded: botStats.totalUploaded,
+      totalSent: botStats.totalSent,
+      totalData: formatBytes(botStats.totalBytesSent)
+    }
   });
 });
 
-// Endpoint upload (mendukung route /api/upload maupun /upload, dan field video/media/file)
+// Endpoint upload dengan verifikasi Force Subscribe ke Cloudflare Worker
 const multiFieldUpload = upload.fields([
   { name: 'video', maxCount: 1 },
   { name: 'media', maxCount: 1 },
   { name: 'file', maxCount: 1 }
 ]);
 
-app.post(['/api/upload', '/upload'], multiFieldUpload, (req, res) => {
+app.post(['/api/upload', '/upload'], multiFieldUpload, async (req, res) => {
   const uploadedFile =
     req.files?.video?.[0] ||
     req.files?.media?.[0] ||
     req.files?.file?.[0];
+
+  const telegramId = (req.body.telegramId || req.body.telegram_id || '').trim();
+
+  if (!telegramId) {
+    if (uploadedFile && fs.existsSync(uploadedFile.path)) fs.unlinkSync(uploadedFile.path);
+    return res.status(400).json({ error: 'Masukkan Telegram ID kamu dulu (ketik /id di bot Telegram kami).' });
+  }
+
+  // Cek keanggotaan channel ke Cloudflare Worker
+  try {
+    const verifyRes = await fetch(WORKER_VERIFY_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': UNRL_SECRET_KEY
+      },
+      body: JSON.stringify({ telegramId })
+    });
+
+    const verifyData = await verifyRes.json();
+
+    if (!verifyRes.ok || !verifyData.subscribed) {
+      if (uploadedFile && fs.existsSync(uploadedFile.path)) fs.unlinkSync(uploadedFile.path);
+      return res.status(403).json({
+        error: 'Kamu belum join channel wajib! Join dulu lewat bot Telegram kami lalu coba lagi.',
+        requireSubscribe: true,
+        channelUrl: verifyData.channelUrl || ''
+      });
+    }
+  } catch (err) {
+    console.error('Error verifikasi FSub:', err.message);
+    if (uploadedFile && fs.existsSync(uploadedFile.path)) fs.unlinkSync(uploadedFile.path);
+    return res.status(502).json({ error: 'Gagal memverifikasi status Telegram. Coba beberapa saat lagi.' });
+  }
 
   if (!uploadedFile) {
     return res.status(400).json({ error: 'File tidak ditemukan atau melebihi batas 80 MB.' });
@@ -170,9 +238,12 @@ app.post(['/api/upload', '/upload'], multiFieldUpload, (req, res) => {
   const token = `UNRL-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const caption = req.body.caption || '';
 
+  botStats.totalUploaded += 1;
+
   tokenStore.set(token, {
     filePath: uploadedFile.path,
     mimeType: uploadedFile.mimetype,
+    size: uploadedFile.size,
     caption,
     createdAt: Date.now()
   });
@@ -181,7 +252,7 @@ app.post(['/api/upload', '/upload'], multiFieldUpload, (req, res) => {
     success: true,
     token,
     botNumber: BOT_NUMBER,
-    message: 'Kirim token ini ke nomor bot WhatsApp.'
+    message: 'Verifikasi berhasil! Kirim token ini ke nomor bot WhatsApp.'
   });
 });
 
@@ -200,6 +271,6 @@ setInterval(() => {
 }, 60 * 60 * 1000);
 
 app.listen(PORT, () => {
-  console.log(`Server UNRLWEB berjalan di http://localhost:${PORT}`);
+  console.log(`Server UNRL STORY berjalan di http://localhost:${PORT}`);
   connectToWhatsApp();
 });

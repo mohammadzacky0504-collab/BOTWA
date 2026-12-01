@@ -85,7 +85,6 @@
       letter-spacing: 0.04em;
     }
 
-    /* Status Pill Bot Aktif / Mati */
     .status-wrap {
       display: flex;
       justify-content: center;
@@ -138,7 +137,7 @@
     .dropzone {
       border: 1.5px dashed rgba(255, 255, 255, 0.22);
       border-radius: 18px;
-      padding: 30px 18px;
+      padding: 28px 18px;
       text-align: center;
       background: rgba(255, 255, 255, 0.02);
       cursor: pointer;
@@ -177,7 +176,7 @@
 
     .file-info {
       display: none;
-      margin-top: 16px;
+      margin-top: 14px;
       padding: 12px 14px;
       border-radius: 14px;
       background: rgba(255, 255, 255, 0.04);
@@ -202,19 +201,35 @@
       flex-shrink: 0;
     }
 
-    .caption-group {
+    .input-group {
       margin-top: 14px;
     }
 
-    .caption-label {
-      display: block;
+    .label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    .field-label {
       font-size: 12px;
       color: var(--muted);
-      margin-bottom: 6px;
       font-weight: 500;
     }
 
-    .caption-input {
+    .bot-link {
+      font-size: 11px;
+      color: var(--cyan);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .bot-link:hover {
+      text-decoration: underline;
+    }
+
+    .field-input {
       width: 100%;
       padding: 12px 14px;
       border-radius: 14px;
@@ -227,11 +242,11 @@
       transition: border-color 0.2s ease, background 0.2s ease;
     }
 
-    .caption-input::placeholder {
+    .field-input::placeholder {
       color: rgba(139, 147, 167, 0.65);
     }
 
-    .caption-input:focus {
+    .field-input:focus {
       border-color: var(--cyan);
       background: rgba(56, 189, 248, 0.05);
     }
@@ -343,13 +358,26 @@
     .error-msg {
       display: none;
       margin-top: 14px;
-      padding: 11px 14px;
+      padding: 12px 14px;
       border-radius: 12px;
       background: rgba(239, 68, 68, 0.12);
       border: 1px solid rgba(239, 68, 68, 0.3);
       color: #fca5a5;
       font-size: 12px;
       text-align: center;
+      line-height: 1.5;
+    }
+
+    .join-btn {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 7px 14px;
+      border-radius: 8px;
+      background: var(--cyan);
+      color: #07080c;
+      font-weight: 700;
+      text-decoration: none;
+      font-size: 12px;
     }
 
     .chips-row {
@@ -413,9 +441,25 @@
       <span class="file-badge" id="fileBadge">VIDEO • 0 MB</span>
     </div>
 
-    <div class="caption-group">
-      <label class="caption-label" for="captionInput">Caption (Opsional)</label>
-      <textarea class="caption-input" id="captionInput" rows="2" placeholder="Tulis caption kustom di sini atau kosongkan..."></textarea>
+    <div class="input-group">
+      <div class="label-row">
+        <label class="field-label" for="telegramIdInput">Telegram ID (Wajib)</label>
+        <a class="bot-link" id="getBotIdLink" href="https://t.me/BOTXML_KAMU?start=unrl" target="_blank" rel="noopener">Ambil ID di Bot ↗</a>
+      </div>
+      <input
+        type="text"
+        class="field-input"
+        id="telegramIdInput"
+        inputmode="numeric"
+        placeholder="Contoh: 714727854 (ketik /id di bot)"
+      />
+    </div>
+
+    <div class="input-group">
+      <div class="label-row">
+        <label class="field-label" for="captionInput">Caption (Opsional)</label>
+      </div>
+      <textarea class="field-input" id="captionInput" rows="2" placeholder="Tulis caption kustom di sini atau kosongkan..."></textarea>
     </div>
 
     <button class="btn btn-primary" id="uploadBtn" disabled>Lanjutkan →</button>
@@ -442,7 +486,7 @@
     </div>
 
     <div class="chips-row">
-      <span class="chip">Berlaku 15 menit</span>
+      <span class="chip">Berlaku 24 jam</span>
       <span class="chip">Sekali pakai</span>
       <span class="chip">Foto & Video HD</span>
     </div>
@@ -450,6 +494,7 @@
 
   <script>
     const BOT_WA_NUMBER = '62895638691054';
+    const BOT_TG_USERNAME = 'jekunrl_bot'; // Ganti dengan username bot Telegram kamu tanpa @
     const MAX_BYTES = 80 * 1024 * 1024;
 
     const statusPill = document.getElementById('statusPill');
@@ -459,6 +504,8 @@
     const fileInfo = document.getElementById('fileInfo');
     const fileNameEl = document.getElementById('fileName');
     const fileBadgeEl = document.getElementById('fileBadge');
+    const telegramIdInput = document.getElementById('telegramIdInput');
+    const getBotIdLink = document.getElementById('getBotIdLink');
     const captionInput = document.getElementById('captionInput');
     const uploadBtn = document.getElementById('uploadBtn');
     const progressWrap = document.getElementById('progressWrap');
@@ -470,6 +517,14 @@
     const tokenCodeEl = document.getElementById('tokenCode');
     const copyBtn = document.getElementById('copyBtn');
     const waBtn = document.getElementById('waBtn');
+
+    getBotIdLink.href = `https://t.me/${BOT_TG_USERNAME}?start=unrl`;
+
+    // Muat Telegram ID tersimpan jika pernah diisi sebelumnya
+    const savedTgId = localStorage.getItem('unrl_tg_id');
+    if (savedTgId) {
+      telegramIdInput.value = savedTgId;
+    }
 
     let selectedFile = null;
     let isBotOnline = false;
@@ -497,13 +552,24 @@
     checkBotStatus();
     setInterval(checkBotStatus, 5000);
 
-    function showError(msg) {
-      errorMsg.textContent = msg;
+    function showError(msg, joinUrl = '') {
+      errorMsg.innerHTML = msg;
+      if (joinUrl) {
+        const link = document.createElement('a');
+        link.href = joinUrl;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.className = 'join-btn';
+        link.textContent = '📢 Join Channel Sekarang';
+        errorMsg.appendChild(document.createElement('br'));
+        errorMsg.appendChild(link);
+      }
       errorMsg.style.display = 'block';
     }
 
     function clearError() {
       errorMsg.style.display = 'none';
+      errorMsg.innerHTML = '';
     }
 
     function handleFile(file) {
@@ -553,16 +619,27 @@
 
     uploadBtn.addEventListener('click', () => {
       if (!selectedFile || !isBotOnline) return;
+
+      const tgId = telegramIdInput.value.trim();
+      if (!tgId || !/^\d+$/.test(tgId)) {
+        showError('Masukkan Telegram ID angka yang valid (ketik /id di bot Telegram kami).');
+        telegramIdInput.focus();
+        return;
+      }
+
+      localStorage.setItem('unrl_tg_id', tgId);
+
       clearError();
       resultBox.style.display = 'none';
       uploadBtn.disabled = true;
       progressWrap.style.display = 'block';
       progressFill.style.width = '0%';
       progressPercent.textContent = '0%';
-      progressStatus.textContent = 'Mengunggah ke server...';
+      progressStatus.textContent = 'Mengunggah & memverifikasi...';
 
       const formData = new FormData();
       formData.append('media', selectedFile);
+      formData.append('telegramId', tgId);
       formData.append('caption', captionInput.value.trim());
 
       const xhr = new XMLHttpRequest();
@@ -574,7 +651,7 @@
           progressFill.style.width = pct + '%';
           progressPercent.textContent = pct + '%';
           if (pct === 100) {
-            progressStatus.textContent = 'Membuat token...';
+            progressStatus.textContent = 'Memverifikasi join channel...';
           }
         }
       };
@@ -596,7 +673,10 @@
         } else {
           try {
             const errJson = JSON.parse(xhr.responseText);
-            showError(errJson.error || 'Upload gagal (' + xhr.status + ')');
+            showError(
+              errJson.error || 'Upload gagal (' + xhr.status + ')',
+              errJson.channelUrl || ''
+            );
           } catch {
             showError('Upload gagal (' + xhr.status + '): ' + xhr.responseText);
           }
